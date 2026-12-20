@@ -12,11 +12,31 @@ import 'package:macless_haystack/accessory/accessory_battery.dart';
 /// The implementation follows the report payload layout: timestamp and
 /// confidence, ephemeral public key, encrypted coordinates/status, and
 /// authentication tag.
+class DecryptReportsContext {
+  final ECCurve_secp224r1 curve;
+  final ECPrivateKey privateKey;
+
+  DecryptReportsContext._(this.curve, this.privateKey);
+}
+
 class DecryptReports {
-  /// Decrypts a given [FindMyReport] with the given private key.
-  static Future<FindMyLocationReport> decryptReport(
-      FindMyReport report, Uint8List key) async {
-    final curveDomainParam = ECCurve_secp224r1();
+  static final _curveDomainParam = ECCurve_secp224r1();
+
+  /// Creates reusable decryption state for reports sharing a private key.
+  static DecryptReportsContext createContext(Uint8List key) {
+    return DecryptReportsContext._(
+      _curveDomainParam,
+      ECPrivateKey(pc_utils.decodeBigIntWithSign(1, key), _curveDomainParam),
+    );
+  }
+
+  /// Decrypts a given [FindMyReport] with a private key or reusable context.
+  static Future<FindMyLocationReport> decryptReport(FindMyReport report,
+      {Uint8List? key, DecryptReportsContext? context}) async {
+    if (context == null && key == null) {
+      throw ArgumentError('Either key or context must be provided');
+    }
+    final decryptionContext = context ?? createContext(key!);
     var payloadData = report.payload;
     if (payloadData.length > 88) {
       final modifiedData = Uint8List(payloadData.length - 1);
@@ -31,13 +51,13 @@ class DecryptReports {
 
     _decodeTimeAndConfidence(payloadData, report);
 
-    final privateKey =
-        ECPrivateKey(pc_utils.decodeBigIntWithSign(1, key), curveDomainParam);
+    final decodePoint =
+        decryptionContext.curve.curve.decodePoint(ephemeralKeyBytes);
+    final ephemeralPublicKey =
+        ECPublicKey(decodePoint, decryptionContext.curve);
 
-    final decodePoint = curveDomainParam.curve.decodePoint(ephemeralKeyBytes);
-    final ephemeralPublicKey = ECPublicKey(decodePoint, curveDomainParam);
-
-    final Uint8List sharedKeyBytes = _ecdh(ephemeralPublicKey, privateKey);
+    final Uint8List sharedKeyBytes =
+        _ecdh(ephemeralPublicKey, decryptionContext.privateKey);
     final Uint8List derivedKey = _kdf(sharedKeyBytes, ephemeralKeyBytes);
 
     final decryptedPayload = _decryptPayload(encData, derivedKey, tag);
