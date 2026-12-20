@@ -29,14 +29,11 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  flutter_localizations:
-    sdk: flutter
 
   # UI
   material_ui: ^1.14.0
   flutter_colorpicker: ^1.1.0
   flutter_slidable: ^5.2.0
-  marquee: ^2.3.0
   universal_io: ^2.3.1
 
   # Networking
